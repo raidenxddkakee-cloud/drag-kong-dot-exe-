@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mobile & Combo Drag & Sort</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: manipulation; /* ลดการหน่วงบนมือถือ */
+        }
+        body {
+            background-color: #f0f2f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 15px;
+        }
+        .game-container {
+            background: white;
+            padding: 20px;
+            border-radius: 16px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 450px;
+            text-align: center;
+            position: relative;
+        }
+        .hud {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            font-size: 16px;
+            font-weight: bold;
+            margin-bottom: 15px;
+            background: #e9ecef;
+            padding: 10px;
+            border-radius: 8px;
+        }
+        .combo-badge {
+            color: #d97706;
+            font-weight: 800;
+        }
+        .spawn-zone {
+            min-height: 100px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin-bottom: 20px;
+            border: 2px dashed #cbd5e1;
+            border-radius: 12px;
+            background: #f8fafc;
+            position: relative;
+        }
+        .draggable-item {
+            background-color: #3b82f6;
+            color: white;
+            padding: 14px 28px;
+            border-radius: 25px;
+            font-size: 22px;
+            font-weight: bold;
+            cursor: grab;
+            user-select: none;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.15);
+            touch-action: none; /* สำคัญ: ป้องกันหน้าจอเลื่อนขณะลากบนมือถือ */
+            position: relative;
+            z-index: 10;
+        }
+        .draggable-item.dragging {
+            opacity: 0.8;
+            transform: scale(1.1);
+            z-index: 100;
+        }
+        .bins-container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+        .bin {
+            border: 3px solid #94a3b8;
+            border-radius: 12px;
+            padding: 20px 10px;
+            min-height: 140px;
+            background: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.2s, border-color 0.2s, transform 0.1s;
+        }
+        .bin h3 {
+            margin: 0;
+            color: #475569;
+            pointer-events: none;
+            font-size: 18px;
+        }
+        .bin.hovered {
+            background-color: #e2e8f0;
+            border-color: #3b82f6;
+            transform: scale(1.02);
+        }
+        .correct-anim {
+            background-color: #dcfce7 !important;
+            border-color: #22c55e !important;
+        }
+        .wrong-anim {
+            background-color: #fee2e2 !important;
+            border-color: #ef4444 !important;
+        }
+        .btn-restart {
+            margin-top: 15px;
+            padding: 12px 24px;
+            background-color: #22c55e;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            width: 100%;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+<div class="game-container">
+    <h2>🧩 Drag & Sort Mobile</h2>
+    <p style="font-size: 14px; color: #64748b; margin-bottom: 10px;">ใช้นิ้วลากคำศัพท์ไปใส่ในกล่อง</p>
+    
+    <div class="hud">
+        <span>คะแนน: <span id="score">0</span></span>
+        <span class="combo-badge" id="comboText">x1</span>
+        <span>เวลา: <span id="timer">30</span>s</span>
+    </div>
+
+    <div class="spawn-zone" id="spawnZone"></div>
+
+    <div class="bins-container">
+        <div class="bin" data-type="noun">
+            <h3>NOUN<br>(คำนาม)</h3>
+        </div>
+        <div class="bin" data-type="verb">
+            <h3>VERB<br>(คำกริยา)</h3>
+        </div>
+    </div>
+
+    <button class="btn-restart" id="restartBtn" onclick="startGame()">เล่นใหม่อีกครั้ง</button>
+</div>
+
+<script>
+    const wordList = [
+        { word: 'Cat', type: 'noun' },
+        { word: 'Run', type: 'verb' },
+        { word: 'Apple', type: 'noun' },
+        { word: 'Eat', type: 'verb' },
+        { word: 'Teacher', type: 'noun' },
+        { word: 'Sleep', type: 'verb' },
+        { word: 'School', type: 'noun' },
+        { word: 'Jump', type: 'verb' },
+       { word: 'dance', type: 'verb' },
+       { word: 'Cut', type: 'verb' },
+        { word: 'Dog', type: 'noun' },
+      { word: 'Bird', type: 'noun' }, 
+      { word: 'bullfrog', type: 'noun' },
+      { word: 'krunine', type: 'noun' },
+        { word: 'Fly', type: 'verb' }
+    ];
+
+    let currentWords = [];
+    let currentItemData = null;
+    let score = 0;
+    let combo = 0;
+    let timeLeft = 30;
+    let timerInterval = null;
+
+    const spawnZone = document.getElementById('spawnZone');
+    const scoreEl = document.getElementById('score');
+    const comboEl = document.getElementById('comboText');
+    const timerEl = document.getElementById('timer');
+    const restartBtn = document.getElementById('restartBtn');
+    const bins = document.querySelectorAll('.bin');
+
+    function startGame() {
+        score = 0;
+        combo = 0;
+        timeLeft = 30;
+        updateHUD();
+        restartBtn.style.display = 'none';
+        
+        currentWords = [...wordList].sort(() => Math.random() - 0.5);
+        
+        clearInterval(timerInterval);
+        timerInterval = setInterval(updateTimer, 1000);
+        
+        spawnNextWord();
+    }
+
+    function updateHUD() {
+        scoreEl.textContent = score;
+        comboEl.textContent = combo > 1 ? `🔥 x${combo}` : 'x1';
+    }
+
+    function updateTimer() {
+        timeLeft--;
+        timerEl.textContent = timeLeft;
+        if (timeLeft <= 0) endGame();
+    }
+
+    function spawnNextWord() {
+        spawnZone.innerHTML = '';
+        if (currentWords.length === 0 || timeLeft <= 0) {
+            endGame();
+            return;
+        }
+
+        currentItemData = currentWords.pop();
+        
+        const el = document.createElement('div');
+        el.className = 'draggable-item';
+        el.textContent = currentItemData.word;
+        
+        // รองรับทั้ง Mouse (Desktop) และ Touch (Mobile)
+        setupDragAndTouchEvents(el);
+
+        spawnZone.appendChild(el);
+    }
+
+    // ระบบจัดระบบการลากรองรับทั้งสองระบบ
+    function setupDragAndTouchEvents(el) {
+        let initialX, initialY;
+
+        // --- TOUCH EVENTS (สำหรับมือถือ) ---
+        el.addEventListener('touchstart', (e) => {
+            const touch = e.touches[0];
+            initialX = touch.clientX;
+            initialY = touch.clientY;
+            el.classList.add('dragging');
+            el.style.position = 'fixed';
+            updatePosition(touch.clientX, touch.clientY, el);
+        }, { passive: false });
+
+        el.addEventListener('touchmove', (e) => {
+            e.preventDefault(); // ป้องกันหน้าจอเลื่อน
+            const touch = e.touches[0];
+            updatePosition(touch.clientX, touch.clientY, el);
+            checkHoverBin(touch.clientX, touch.clientY);
+        }, { passive: false });
+
+        el.addEventListener('touchend', (e) => {
+            const touch = e.changedTouches[0];
+            el.classList.remove('dragging');
+            el.style.position = 'relative';
+            el.style.left = '0px';
+            el.style.top = '0px';
+
+            const droppedBin = getBinUnderPoint(touch.clientX, touch.clientY);
+            if (droppedBin) {
+                checkAnswer(droppedBin);
+            }
+            clearBinHover();
+        });
+
+        // --- HTML5 DRAG EVENTS (สำหรับ Desktop) ---
+        el.draggable = true;
+        el.addEventListener('dragstart', (e) => {
+            e.dataTransfer.setData('text/plain', currentItemData.type);
+            setTimeout(() => el.style.opacity = '0.4', 0);
+        });
+        el.addEventListener('dragend', () => el.style.opacity = '1');
+    }
+
+    function updatePosition(x, y, el) {
+        el.style.left = `${x - el.offsetWidth / 2}px`;
+        el.style.top = `${y - el.offsetHeight / 2}px`;
+    }
+
+    function checkHoverBin(x, y) {
+        clearBinHover();
+        const bin = getBinUnderPoint(x, y);
+        if (bin) bin.classList.add('hovered');
+    }
+
+    function clearBinHover() {
+        bins.forEach(b => b.classList.remove('hovered'));
+    }
+
+    // ตรวจหา Bin ที่ตำแหน่งนิ้วซ้อนทับอยู่
+    function getBinUnderPoint(x, y) {
+        for (let bin of bins) {
+            const rect = bin.getBoundingClientRect();
+            if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+                return bin;
+            }
+        }
+        return null;
+    }
+
+    // รองรับ Drag-Over ของ Desktop
+    bins.forEach(bin => {
+        bin.addEventListener('dragover', (e) => { e.preventDefault(); bin.classList.add('hovered'); });
+        bin.addEventListener('dragleave', () => bin.classList.remove('hovered'));
+        bin.addEventListener('drop', (e) => {
+            e.preventDefault();
+            clearBinHover();
+            checkAnswer(bin);
+        });
+    });
+
+    // ตรวจสอบความถูกต้องและคำนวณ Combo
+    function checkAnswer(bin) {
+        const targetType = bin.getAttribute('data-type');
+        const isCorrect = targetType === currentItemData.type;
+
+        if (isCorrect) {
+            combo++;
+            // คำนวณคะแนนพื้นฐาน + ตัวคูณ Combo
+            const comboMultiplier = Math.min(combo, 4); // ตันที่ x4
+            score += 100 * comboMultiplier;
+            triggerFeedback(bin, 'correct-anim');
+        } else {
+            combo = 0; // ตอบผิด รีเซ็ต Combo
+            score = Math.max(0, score - 50);
+            triggerFeedback(bin, 'wrong-anim');
+        }
+
+        updateHUD();
+        spawnNextWord();
+    }
+
+    function triggerFeedback(element, className) {
+        element.classList.add(className);
+        setTimeout(() => element.classList.remove(className), 300);
+    }
+
+    function endGame() {
+        clearInterval(timerInterval);
+        spawnZone.innerHTML = `<h3 style="margin:0;">🎉 จบเกม!<br>คะแนนทั้งหมด: ${score}</h3>`;
+        restartBtn.style.display = 'block';
+    }
+
+    startGame();
+</script>
+
+</body>
+</html>
+  </body>
+</html>
